@@ -77,6 +77,7 @@ import PositioningMap from "../components/PositioningMap";
 import { HeadToHead, KeywordTracker } from "../components/Compete";
 import BacklinksPanel, { type Backlinks } from "../components/BacklinksPanel";
 import MyGoogleData from "../components/MyGoogleData";
+import SeoHealth from "../components/SeoHealth";
 
 const COUNTRIES: [string, string][] = [
   ["gb", "United Kingdom"],
@@ -929,6 +930,9 @@ export default function Dashboard() {
               onLoaded={setBlData}
             />
           </div>
+
+          {/* ---------------- SEO health: rank drops, cannibalization, content decay, duplicate meta, redirects ---------------- */}
+          <SeoHealth host={m.host} country={m.country} />
 
           {/* ---------------- 1. Position tracking ---------------- */}
           <Panel

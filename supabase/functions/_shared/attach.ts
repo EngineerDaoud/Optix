@@ -1,3 +1,4 @@
+import { isGoodKeyword } from "./keyrules.ts";
 import { keywordVolumes } from "./traffic.ts";
 import {
   bankDomainKeywords,
@@ -103,7 +104,7 @@ export function bankTableRows(
 ): Record<string, unknown>[] {
   const out: Record<string, unknown>[] = [];
   for (const b of rows) {
-    if (o.exclude.has(b.keyword)) continue;
+    if (o.exclude.has(b.keyword) || !isGoodKeyword(b.keyword)) continue;
     const volume = Math.max(0, Math.round(b.volume));
     const features = (b.features as Features | null) ?? null;
     const ff = features ? featureFactor(features) : 0.92; // 0.92 = typical SERP-feature factor when the result page was not saved

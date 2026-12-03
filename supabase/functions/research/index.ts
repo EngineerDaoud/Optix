@@ -4,8 +4,11 @@ import {
   HttpError,
   json,
   requireUser,
+  serperFetch,
+  serperKeys,
 } from "../_shared/utils.ts";
 import { takeQuota } from "../_shared/quota.ts";
+import { cleanReportKeywords, learnFromRun, screenKeywords } from "../_shared/kwscore.ts";
 import {
   buildChecklist,
   emptyFlags,
@@ -829,15 +832,7 @@ async function serperSearch(
     const hit = await serpGet(q, gl, num);
     if (hit) return { ...hit.data, _cached: true, _fetchedAt: hit.fetchedAt };
   }
-  const r = await fetch("https://google.serper.dev/search", {
-    method: "POST",
-    signal: AbortSignal.timeout(15000),
-    headers: {
-      "X-API-KEY": Deno.env.get("SERPER_API_KEY") ?? "",
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ q, gl, hl, num }),
-  });
+  const r = await serperFetch("search", { q, gl, hl, num });
   if (!r.ok) {
     const e = new Error(`Serper error ${r.status}`) as Error & {
       status: number;
@@ -1105,7 +1100,7 @@ Deno.serve(
     // how many keywords to check: 40 by default (was 15), up to 100. Each one costs one Serper search, but saved results are reused for 3 days.
     const kwLimit = Math.min(100, Math.max(5, Number(body.maxKeywords) || 40));
     const scope = parseScope(body.scope);
-    const serperKey = !!Deno.env.get("SERPER_API_KEY");
+    const serperKey = serperKeys().length > 0;
     const jobId = body.job_id ? String(body.job_id) : null; // set when the full-site crawl (crawl function) already ran
     const useCache = !body.fresh; // saved Google results and keyword numbers (data bank) are reused unless "Re-run with fresh data" was pressed
 
@@ -1137,12 +1132,15 @@ Deno.serve(
           (data?.result?.meta?.keywordsChecked ?? 1) === 0) &&
         serperKey;
       if (data && !staleNoSerper)
-        return json({
-          ...data.result,
-          id: data.id,
-          cached: true,
-          createdAt: data.created_at,
-        });
+        // an old saved check may still hold bad keywords: they are removed (and remembered) before it is shown
+        return json(
+          await cleanReportKeywords({
+            ...data.result,
+            id: data.id,
+            cached: true,
+            createdAt: data.created_at,
+          }),
+        );
     }
     if (body.cacheOnly) return json({ miss: true });
     await takeQuota(user, "research"); // a real (not saved) run starts here, so it counts against the daily free limit
@@ -1726,6 +1724,7 @@ Deno.serve(
           },
           { max: 120 },
         );
+        if (j.used) await learnFromRun({ good: j.kept.slice(0, 120), bad: j.dropped, source: "ai" });
         if (j.used || j.dropped.length) {
           const seeds = j.kept.slice(0, kwLimit + 15);
           if (seeds.length >= 3) {
@@ -1740,6 +1739,20 @@ Deno.serve(
         if (j.note) notes.push(`Keyword editor: ${j.note}.`);
       } catch {
         /* the editor is optional */
+      }
+    }
+    // LEARNED SCORES: phrases the database already knows are bad (or that score badly by rules + learned words) are removed before any Google check is paid for
+    if (profile) {
+      try {
+        const sc = await screenKeywords(profile.seeds);
+        if (sc.dropped.length && sc.kept.length >= 3) {
+          profile = { ...profile, seeds: sc.kept };
+          notes.push(
+            `${sc.dropped.length} keyword(s) were removed by the keyword score memory (for example: ${sc.dropped.slice(0, 3).map((d) => d.keyword).join(", ")}).`,
+          );
+        }
+      } catch {
+        /* the score memory is optional */
       }
     }
     // search volumes are asked now, in parallel with the Google checks, so they cannot run out of time later
@@ -2260,15 +2273,7 @@ Deno.serve(
     if (elapsed() < 105_000) {
       try {
         const serperPost = async (path: string, extra: Record<string, unknown>) => {
-          const r = await fetch(`https://google.serper.dev/${path}`, {
-            method: "POST",
-            signal: AbortSignal.timeout(15000),
-            headers: {
-              "X-API-KEY": Deno.env.get("SERPER_API_KEY") ?? "",
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({ gl, hl, ...extra }),
-          });
+          const r = await serperFetch(path, { gl, hl, ...extra });
           if (!r.ok) throw new Error(`Serper error ${r.status}`);
           return await r.json();
         };
@@ -2353,6 +2358,15 @@ Deno.serve(
         ? null
         : { url: ev.url, foundIn: ev.fields.slice(0, 3), pages: ev.pages };
     };
+    try {
+      const sc = await screenKeywords(keywordTable.map((k) => String(k.keyword)));
+      if (sc.dropped.length) {
+        const bad = new Set(sc.dropped.map((d) => d.keyword.toLowerCase()));
+        keywordTable = keywordTable.filter((k) => !bad.has(String(k.keyword).toLowerCase()));
+      }
+    } catch {
+      /* the score memory is optional */
+    }
     for (const row of keywordTable as Record<string, unknown>[]) {
       const f = pageFor(String(row.keyword));
       row.sitePage = f?.url ?? null;
@@ -2494,6 +2508,10 @@ Deno.serve(
       const ownSov = sov.find((x) => x.own);
       await Promise.allSettled([
         recordRanks(user.id, host, gl, rows),
+        learnFromRun({
+          good: rows.filter((r) => r.position != null && !r.keyword.endsWith("(brand)")).map((r) => r.keyword),
+          source: "ranked",
+        }),
         saveKeywordDetails(
           ownTable
             .filter((k) => !String(k.keyword).endsWith("(brand)"))

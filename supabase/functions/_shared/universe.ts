@@ -1,6 +1,7 @@
 import { admin } from "./utils.ts";
 import { isShared, rootDomain } from "./siteinfo.ts";
-import { hasSearchOperator, isJunkPhrase } from "./keywords.ts";
+import { isJunkPhrase } from "./keywords.ts";
+import { isGoodKeyword } from "./keyrules.ts";
 
 // SEOPilot keyword universe (migration 010_keyword_universe.sql).
 // What this file does, in plain words:
@@ -58,6 +59,7 @@ const usable = (k: string) =>
   k.length <= 90 &&
   k.split(" ").length <= 9 &&
   !/https?:|www\.|@/.test(k) &&
+  isGoodKeyword(k) &&
   !isJunkPhrase(k);
 
 export async function recordUniverse(items: UniverseItem[]) {
@@ -140,7 +142,7 @@ export async function recordFromSerp(
 ) {
   const kw = norm(keyword);
   // our own helper searches (brand mentions, backlink hunts) are not keywords: never save them as rankings
-  if (hasSearchOperator(keyword)) return;
+  if (!isGoodKeyword(keyword)) return;
   try {
     const best = new Map<
       string,
@@ -563,7 +565,7 @@ export async function bankDomainKeywords(
       prev_position: number | null;
       best_position: number | null;
       last_seen: string | null;
-    }[]).filter((r) => !hasSearchOperator(r.keyword));
+    }[]).filter((r) => isGoodKeyword(r.keyword));
     if (!found.length) return { rows: [], unvolumed: 0, pending: [] };
     const cal = await loadCalibration();
     const info = new Map<

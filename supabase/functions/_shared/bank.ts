@@ -1,5 +1,6 @@
 import { admin } from "./utils.ts";
 import { recordFromSerp } from "./universe.ts";
+import { isGoodKeyword } from "./keyrules.ts";
 
 // SEOPilot data bank (migration 006_data_bank.sql).
 // Everything a search finds is saved in YOUR Supabase database and reused:
@@ -271,9 +272,10 @@ export type KeywordDetail = {
 
 /** Final numbers of a keyword after all checks, so the Keyword Lab and the bank list can show them without any new work. */
 export async function saveKeywordDetails(
-  items: KeywordDetail[],
+  allItems: KeywordDetail[],
   country: string,
 ) {
+  const items = allItems.filter((x) => isGoodKeyword(x.keyword));
   if (!items.length) return;
   const now = new Date().toISOString();
   try {
@@ -310,7 +312,7 @@ export async function noteLookups(
   country: string,
   host: string | null,
 ) {
-  const list = [...new Set(keywords.map(normKw))].filter(Boolean).slice(0, 200);
+  const list = [...new Set(keywords.map(normKw))].filter((k) => k && isGoodKeyword(k)).slice(0, 200);
   if (!list.length) return;
   try {
     const { data } = await admin()
@@ -360,6 +362,7 @@ export async function recordRanks(
     kd: number | null;
   }[],
 ) {
+  rows = rows.filter((r) => isGoodKeyword(r.keyword));
   if (!rows.length) return;
   const day = today();
   try {

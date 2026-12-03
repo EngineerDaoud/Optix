@@ -40,3 +40,5 @@ verify_jwt = false
 verify_jwt = false
 [functions.orgcompetitors]
 verify_jwt = false
+[functions.seohealth]
+verify_jwt = false

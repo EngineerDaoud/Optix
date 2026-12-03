@@ -4,6 +4,8 @@ import {
   HttpError,
   json,
   requireUser,
+  serperFetch,
+  serperKeys,
 } from "../_shared/utils.ts";
 import { isAdmin, takeQuota } from "../_shared/quota.ts";
 import {
@@ -114,18 +116,12 @@ async function pool<T, R>(
 }
 
 async function serperSearch(q: string, gl: string, hl: string, num: number) {
-  const key = Deno.env.get("SERPER_API_KEY");
-  if (!key)
+  if (!serperKeys().length)
     throw new HttpError(
       400,
       "SERPER_API_KEY is not set in Supabase secrets, and this keyword is not saved in the data bank yet.",
     );
-  const r = await fetch("https://google.serper.dev/search", {
-    method: "POST",
-    signal: AbortSignal.timeout(15000),
-    headers: { "X-API-KEY": key, "Content-Type": "application/json" },
-    body: JSON.stringify({ q, gl, hl, num }),
-  });
+  const r = await serperFetch("search", { q, gl, hl, num });
   if (!r.ok) {
     if (r.status === 401 || r.status === 403)
       throw new HttpError(

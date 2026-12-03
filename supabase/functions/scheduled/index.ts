@@ -62,6 +62,16 @@ Deno.serve(
       }
     }
 
+    // 1c) Keyword model: trains itself on all saved data once a day (same job as the pg_cron one in migration 021, a safety net)
+    if (now.getUTCHours() === 4) {
+      try {
+        const { data } = await db.rpc("train_keyword_model");
+        log.push(`keyword model trained ${JSON.stringify(data ?? {})}`);
+      } catch (e) {
+        log.push(`keyword training failed: ${(e as Error).message}`);
+      }
+    }
+
     // 2) Scheduled reports that are due
     const { data: schedules } = await db
       .from("report_schedules")

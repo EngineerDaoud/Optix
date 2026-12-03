@@ -4,6 +4,8 @@ import {
   HttpError,
   json,
   requireUser,
+  serperFetch,
+  serperKeys,
 } from "../_shared/utils.ts";
 import { takeQuota } from "../_shared/quota.ts";
 import { clean, get, parseInput } from "../_shared/siteinfo.ts";
@@ -132,15 +134,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function serper(q: string) {
   // same request shape as the working rank checker. No quoted phrases and no "page": Serper free accounts refuse both.
-  const r = await fetch("https://google.serper.dev/search", {
-    method: "POST",
-    signal: AbortSignal.timeout(15000),
-    headers: {
-      "X-API-KEY": Deno.env.get("SERPER_API_KEY") ?? "",
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ q, gl: "us", hl: "en", num: 10 }),
-  });
+  const r = await serperFetch("search", { q, gl: "us", hl: "en", num: 10 });
   if (!r.ok) {
     const txt = (await r.text().catch(() => ""))
       .replace(/\s+/g, " ")
@@ -402,7 +396,7 @@ async function discover(host: string, root: string, label: string) {
   ]);
 
   // search engine: Google via Serper when a key exists and has credits, otherwise DuckDuckGo (free, no key)
-  let serperOk = !!Deno.env.get("SERPER_API_KEY");
+  let serperOk = serperKeys().length > 0;
   let ddgOk = true;
   let ddgNext = 0;
   const ddgTurn = async () => {

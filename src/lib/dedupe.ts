@@ -1,4 +1,6 @@
 // Removes repeated rows from a report so every list on screen shows each item once.
+// It also removes keywords that are not real keywords (search operators, quotes, web addresses...). The same rules run on the server.
+import { dropBadKeywords } from "../../supabase/functions/_shared/keyrules";
 
 const norm = (s: unknown) =>
   String(s ?? "")
@@ -38,7 +40,7 @@ const byKey = (r: any) => norm(r?.key);
 
 export function cleanReport<T = any>(d: T): T {
   if (!d || typeof d !== "object") return d;
-  const x: any = { ...(d as any) };
+  const x: any = dropBadKeywords({ ...(d as any) });
   const when = (k: string, fn: (v: any) => any) => {
     if (Array.isArray(x[k])) x[k] = fn(x[k]);
   };

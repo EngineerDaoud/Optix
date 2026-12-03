@@ -112,3 +112,63 @@ export const daysAgo = (n: number) => {
   d.setUTCDate(d.getUTCDate() - n);
   return iso(d);
 };
+
+
+// ---------- Serper: several API keys, used one after the other ----------
+// Secrets: SERPER_API_KEY (first), SERPER_API_KEY_2, SERPER_API_KEY_3. The first key is used until it runs out of credits
+// (or is rejected), then the second, then the third. A key that failed is skipped for a while, so no calls are wasted on it.
+export function serperKeys(): string[] {
+  const names = ["SERPER_API_KEY", "SERPER_API_KEY_2", "SERPER_API_KEY_3"];
+  const keys = names
+    .map((n) => (Deno.env.get(n) ?? "").trim())
+    .filter((k) => k.length > 0);
+  return [...new Set(keys)];
+}
+
+const serperSkipUntil = new Map<string, number>(); // key -> time (ms) until which it is skipped
+
+export async function serperFetch(
+  path: string,
+  body: Record<string, unknown>,
+  timeoutMs = 15000,
+): Promise<Response> {
+  const keys = serperKeys();
+  if (!keys.length) throw new Error("SERPER_API_KEY is not set");
+  const now = Date.now();
+  let order = keys.filter((k) => (serperSkipUntil.get(k) ?? 0) <= now);
+  if (!order.length) {
+    // every key was marked as finished: try them all again (credits may have been topped up)
+    serperSkipUntil.clear();
+    order = keys;
+  }
+  let last: Response | null = null;
+  for (const key of order) {
+    const r = await fetch(`https://google.serper.dev/${path}`, {
+      method: "POST",
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: { "X-API-KEY": key, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (r.ok) return r;
+    let res = r;
+    let finished = r.status === 401 || r.status === 402 || r.status === 403;
+    if (r.status === 400) {
+      const txt = await r.text().catch(() => "");
+      if (/credit/i.test(txt)) {
+        finished = true;
+        res = new Response(txt, { status: 402 }); // "not enough credits" is sent as 400 by Serper
+      } else {
+        res = new Response(txt, { status: 400 });
+      }
+    }
+    if (finished) {
+      serperSkipUntil.set(key, Date.now() + 60 * 60 * 1000); // skip for 1 hour
+    } else if (r.status === 429) {
+      serperSkipUntil.set(key, Date.now() + 10 * 1000); // rate limit: skip only briefly
+    } else {
+      return res; // other errors (500, bad request): the next key would fail the same way
+    }
+    last = res;
+  }
+  return last as Response;
+}
