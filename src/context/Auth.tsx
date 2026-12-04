@@ -6,7 +6,7 @@ import {
   ReactNode,
 } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { supabase } from "../lib/supabase";
+import { openedFromRecoveryLink, supabase } from "../lib/supabase";
 import { COMING_SOON_MESSAGE } from "../lib/brand";
 
 type Role = "admin" | "user";
@@ -18,6 +18,9 @@ type Ctx = {
   /** set when a signed-in email is not on the approved list (the person is signed out again) */
   denied: string | null;
   clearDenied: () => void;
+  /** true while the person arrived from a "reset password" email and still has to choose a new password */
+  recovery: boolean;
+  clearRecovery: () => void;
 };
 const AuthCtx = createContext<Ctx>({
   session: null,
@@ -26,6 +29,8 @@ const AuthCtx = createContext<Ctx>({
   isAdmin: false,
   denied: null,
   clearDenied: () => {},
+  recovery: false,
+  clearRecovery: () => {},
 });
 export const useAuth = () => useContext(AuthCtx);
 
@@ -35,15 +40,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [role, setRole] = useState<Role | null>(null);
   const [checkedFor, setCheckedFor] = useState<string | null>(null);
   const [denied, setDenied] = useState<string | null>(null);
+  // starts true when the page was opened from a reset-password email link
+  const [recovery, setRecovery] = useState(openedFromRecoveryLink);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
       setSession(data.session);
       setBooting(false);
     });
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) =>
-      setSession(s),
-    );
+    const { data: sub } = supabase.auth.onAuthStateChange((e, s) => {
+      if (e === "PASSWORD_RECOVERY") setRecovery(true);
+      if (e === "SIGNED_OUT") setRecovery(false);
+      setSession(s);
+    });
     return () => sub.subscription.unsubscribe();
   }, []);
 
@@ -90,6 +99,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isAdmin: role === "admin",
         denied,
         clearDenied: () => setDenied(null),
+        recovery,
+        clearRecovery: () => setRecovery(false),
       }}
     >
       {children}

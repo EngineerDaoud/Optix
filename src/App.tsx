@@ -5,6 +5,7 @@ import Layout from "./components/Layout";
 import { Spinner } from "./components/ui";
 import Login from "./pages/Login";
 import Landing from "./pages/Landing";
+import ResetPassword from "./pages/ResetPassword";
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Domains = lazy(() => import("./pages/Domains"));
 const Integrations = lazy(() => import("./pages/Integrations"));
@@ -19,18 +20,21 @@ const Admin = lazy(() => import("./pages/Admin"));
 // One place to start: the Dashboard takes the website address and runs every check (crawl, speed, SEO, rankings, traffic).
 // The old /new, /audit and /research pages now lead here.
 export default function App() {
-  const { session, loading, isAdmin } = useAuth();
+  const { session, loading, isAdmin, recovery } = useAuth();
   if (loading)
     return (
       <div className="grid h-screen place-items-center">
         <Spinner className="h-6 w-6" />
       </div>
     );
+  // opened from a "reset password" email: the person must choose a new password first
+  if (session && recovery) return <ResetPassword />;
   if (!session)
     return (
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/login" element={<Login />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     );

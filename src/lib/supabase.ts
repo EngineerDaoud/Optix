@@ -6,6 +6,20 @@ const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefine
 /** true when Vercel (or .env) has no Supabase settings: main.tsx then shows a clear message instead of a blank page */
 export const envMissing = !SUPABASE_URL || !SUPABASE_KEY;
 
+/* ---- password-reset links ----
+   Read the link BEFORE the Supabase client starts: the client removes the #hash from the address bar
+   once it has processed it, so this is the only reliable moment to see it. */
+const linkHash = typeof window !== "undefined" ? window.location.hash : "";
+const linkParams = new URLSearchParams(linkHash.replace(/^#/, ""));
+/** true when the page was opened from a "reset password" email link */
+export const openedFromRecoveryLink = linkParams.get("type") === "recovery";
+/** set when the email link is expired or already used (Supabase puts the reason in the #hash) */
+export const recoveryLinkError: string | null = linkParams.get("error_code")
+  ? linkParams.get("error_code") === "otp_expired"
+    ? "This reset link has expired or was already used. Please request a new one."
+    : linkParams.get("error_description") ?? "This reset link is not valid. Please request a new one."
+  : null;
+
 export const supabase = createClient(
   SUPABASE_URL || "https://missing-env.invalid",
   SUPABASE_KEY || "missing-env",

@@ -64,6 +64,8 @@ export default function Login() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  // "forgot password" view: same panel, email only
+  const [forgot, setForgot] = useState(params.get("mode") === "forgot");
   const isUp = mode === "up";
   const { denied, clearDenied } = useAuth();
 
@@ -79,8 +81,49 @@ export default function Login() {
 
   const swap = () => {
     setMode(isUp ? "in" : "up");
+    setForgot(false);
     setError(null);
     setInfo(null);
+  };
+
+  const openForgot = () => {
+    setForgot(true);
+    setPassword("");
+    setError(null);
+    setInfo(null);
+    clearDenied();
+  };
+
+  const closeForgot = () => {
+    setForgot(false);
+    setError(null);
+    setInfo(null);
+  };
+
+  // Supabase emails a link that opens /reset-password
+  const sendReset = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    setInfo(null);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(
+        email.trim().toLowerCase(),
+        { redirectTo: `${window.location.origin}/reset-password` },
+      );
+      if (error) {
+        setError(error.message);
+        return;
+      }
+      // same message whether or not the email has an account (does not reveal who is registered)
+      setInfo(
+        "If an account exists for that email, we have sent a link to reset your password. Check your inbox (and spam folder).",
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   // On success Supabase sets the session and App sends the user straight to the dashboard.
@@ -147,12 +190,14 @@ export default function Login() {
               isUp ? "md:translate-x-full" : "md:translate-x-0"
             }`}
           >
-            <form onSubmit={submit} className="w-full">
+            <form onSubmit={forgot ? sendReset : submit} className="w-full">
               <h1 className="text-3xl font-semibold tracking-tight text-[#14112b]">
-                {isUp ? "Create your account" : "Welcome back"}
+                {forgot ? "Forgot password?" : isUp ? "Create your account" : "Welcome back"}
               </h1>
               <p className="mt-2 text-sm text-slate-500">
-                {isUp
+                {forgot
+                  ? "Enter your email and we will send you a link to reset your password."
+                  : isUp
                   ? "Create an account to start tracking your websites."
                   : "Sign in to see how your websites are doing."}
               </p>
@@ -184,40 +229,62 @@ export default function Login() {
                   </div>
                 </div>
 
-                <div>
-                  <label htmlFor="password" className="text-sm font-medium text-[#14112b]">Password</label>
-                  <div className="mt-1.5 flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 focus-within:border-[#6c47ff] focus-within:ring-4 focus-within:ring-[#6c47ff]/15">
-                    <Lock className="h-4 w-4 text-slate-400" aria-hidden="true" />
-                    <input
-                      id="password"
-                      type={show ? "text" : "password"}
-                      required
-                      minLength={6}
-                      autoComplete={isUp ? "new-password" : "current-password"}
-                      placeholder={isUp ? "At least 6 characters" : "Your password"}
-                      className="w-full bg-transparent py-2.5 text-sm text-[#14112b] outline-none placeholder:text-slate-400"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShow((s) => !s)}
-                      aria-label={show ? "Hide password" : "Show password"}
-                      className="text-slate-400 hover:text-[#6c47ff]"
-                    >
-                      {show ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
-                    </button>
+                {!forgot && (
+                  <div>
+                    <label htmlFor="password" className="text-sm font-medium text-[#14112b]">Password</label>
+                    <div className="mt-1.5 flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 focus-within:border-[#6c47ff] focus-within:ring-4 focus-within:ring-[#6c47ff]/15">
+                      <Lock className="h-4 w-4 text-slate-400" aria-hidden="true" />
+                      <input
+                        id="password"
+                        type={show ? "text" : "password"}
+                        required
+                        minLength={6}
+                        autoComplete={isUp ? "new-password" : "current-password"}
+                        placeholder={isUp ? "At least 6 characters" : "Your password"}
+                        className="w-full bg-transparent py-2.5 text-sm text-[#14112b] outline-none placeholder:text-slate-400"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShow((s) => !s)}
+                        aria-label={show ? "Hide password" : "Show password"}
+                        className="text-slate-400 hover:text-[#6c47ff]"
+                      >
+                        {show ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
+                      </button>
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
+
+              {!isUp && !forgot && (
+                <div className="mt-3 text-right">
+                  <button
+                    type="button"
+                    onClick={openForgot}
+                    className="text-sm font-medium text-[#6c47ff] hover:underline"
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+              )}
 
               <button
                 disabled={busy}
                 className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#6c47ff] py-3 text-sm font-semibold text-white shadow-[0_8px_20px_-6px_rgba(108,71,255,0.6)] transition hover:bg-[#5b38ee] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {busy && <Spinner />}
-                {isUp ? "Create account" : "Sign in"}
+                {forgot ? "Send reset link" : isUp ? "Create account" : "Sign in"}
               </button>
+
+              {forgot && (
+                <p className="mt-5 text-center text-sm text-slate-500">
+                  <button type="button" onClick={closeForgot} className="font-semibold text-[#6c47ff] hover:underline">
+                    Back to sign in
+                  </button>
+                </p>
+              )}
 
               <p className="mt-5 text-center text-sm text-slate-500 md:hidden">
                 {isUp ? "Already have an account?" : "New here?"}{" "}
